@@ -22,23 +22,79 @@ export default async function gameChecks({ page, vp, fail }) {
   if (box.bl < 0 || box.br > box.w) fail('木盤超出畫面寬度');
   if (box.tb > box.h + 1) fail(`待放木塊超出畫面高度（${Math.round(box.tb)} > ${box.h}）`);
 
-  // 4. 規則：同時填滿一列一行 → 消 2 條、全清加 300
-  const r = await page.evaluate(() => {
-    state = newState(7);
-    for (let c = 0; c < 7; c++) state.board[c] = 1;
-    for (let r = 1; r < 8; r++) state.board[r * 8 + 7] = 2;
-    state.tray = [{ s: 0, color: 3 }, { s: 0, color: 3 }, null];
+  // 4. 全清及預估計分不變，達標後立即停止放置
+  const issue = await page.evaluate(() => {
+    const piece = {s:0,color:3};
+    const old = {...newState(7), missions:true, lines:3, score:150};
+    delete old.mission;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(old));
+    if (!load() || state.mission!==1 || state.score!==150) return '舊版任務進度未保留';
+    startGame(7,'',null);
     $('missionToggle').click();
+    $('choices').children[0].click();
+    if(state.mission!==0) return '選關失敗';
+    state.lines=1;
+    for(let c=0;c<7;c++) state.board[c]=1;
+    for(let r=1;r<8;r++) state.board[r*8+7]=2;
+    state.tray=[piece,piece,null];
+    renderAll();
     showPreview(SHAPES[0],3,0,7);
-    const preview = $('combo').textContent.includes('+331') && state.score===0;
+    if (!$('combo').textContent.includes('+331') || state.score!==0) return '預估錯誤';
     clearPreview();
-    const res = place(0, 0, 7);
-    if (!preview || !state.missions || missionIndex()!==0) return {};
-    state.lines=3; state.peak=2; state.score=500;
-    if (missionIndex()!==3) return {};
-    return { lines: res.lines, gain: res.gain, empty: state.board.every(v => v === -1) };
+    const res=place(0,0,7);
+    if(res.lines!==2 || res.gain!==331 || state.board.some(v=>v!==-1)) return '全清計分有誤';
+    if(!res.over || !missionWon() || place(1,0,0)!==null) return '達標後仍可放置';
+    animateResult(res);
+    return null;
   });
-  if (r.lines !== 2 || r.gain !== 331 || !r.empty) fail(`消除計分錯誤：${JSON.stringify(r)}`);
+  if (issue) { fail(issue); return; }
+  await page.waitForSelector('#m-over.show.won',{timeout:4000});
+  await page.reload();
+  await page.waitForSelector('#m-over.show.won',{timeout:4000});
+  await page.click('#btn-continue');
+  const problem = await page.evaluate(() => {
+    const piece={s:0,color:1};
+    if(state.mission!==1 || state.over || state.score || state.lines || state.peak ||
+       state.streak || state.board.some(v=>v!==-1) || best<331) return '下一任務未獨立開局';
+    state.tray=[piece,piece,null];
+    for(const i of [0,8]) state.board.fill(1,i,i+7);
+    if(place(0,0,7).over || !place(1,1,7).over || !missionWon()) return '二連擊未過關';
+    showOver();
+    const seed=state.seed;
+    $('btn-retry').click();
+    if(state.over || state.seed!==seed || state.mission!==1 || state.score) return '同題重玩錯誤';
+    $('missionToggle').click();
+    $('choices').children[2].click();
+    // 棋盤僅剩互不相鄰的單格，最後一手無法再放雙格木塊。
+    const domino=SHAPES.findIndex(s=>s.cells.length===2);
+    function lastMove(score){
+      state.score=score;
+      state.board=state.board.map((_,i)=>(Math.floor(i/8)+i%8)%2 ? 2 : -1);
+      state.tray=[piece,{s:domino,color:1},null];
+      place(0,0,0);
+      showOver();
+    }
+    lastMove(499);
+    if(!state.over || !missionWon() || !$('btn-continue').hidden || !$('m-over').classList.contains('won')) return '末關達標判定錯誤';
+    $('btn-over-new').click();
+    $('close-choices').click();
+    if(!$('m-over').classList.contains('show'))return '取消選關未返回結算';
+    $('btn-over-new').click();
+    $('choices').children[0].click();
+    lastMove(100);
+    if(!state.over || missionWon() || $('over-title').textContent!=='沒有位置了')return '未達標應判定失敗';
+    $('btn-over-new').click();
+    $('classic').click();
+    state.score=499;
+    state.tray=[piece,piece,null];
+    if(place(0,0,0).over || state.mission!==null) return '一般模式不應達標結束';
+    $('missionToggle').click();
+    $('choices').children[1].click();
+    $('btn-confirm-no').click();
+    if(state.score!==500 || state.mission!==null) return '取消切換損失進度';
+    return null;
+  });
+  if(problem) fail(problem);
 
   // 5. 實際拖放（滑鼠／觸控皆用 pointer 事件）
   const ok = await page.evaluate(() => { startGame(1234); return state.tray.every(Boolean); });
