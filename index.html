@@ -249,18 +249,45 @@
     .sep label { font-size: 13px; font-weight: 700; }
     .sep p { font-size: 12px; margin-top: 6px; }
     #toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 12px; background: #3d3128; color: #fffaf2; font-size: 14px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); text-align: center; }
+    #m-over .card, #m-missions .card { max-height: 92dvh; overflow-y: auto; }
+    #m-over.won .card { border-top: 6px solid var(--honey); }
+    #m-over.won h2 { color: var(--pine); }
+    #m-over.won h2::before {
+      content: '★'; display: grid; place-items: center; width: 56px; height: 56px;
+      margin: 0 auto 8px; border-radius: 50%; background: var(--honey); color: var(--walnut);
+      font-size: 30px; box-shadow: inset 0 0 0 4px var(--cream), 0 0 0 2px var(--honey);
+    }
+    #over-goal { color: var(--pine); font-weight: 700; margin: 6px 0; }
+    #btn-continue { margin-bottom: 8px; background: var(--pine); }
+    #choices { display: grid; gap: 9px; margin: 16px 0 10px; }
+    #choices button { display: flex; align-items: center; gap: 10px; padding: 11px; text-align: left; }
+    #choices .num { background: var(--green-l); color: var(--pine); padding: 6px 9px; border-radius: 10px; }
+    #choices small { margin-left: auto; color: var(--walnut-l); }
+    #choices button[aria-current=true] { border: 2px solid var(--pine); }
     #toast.on { opacity: 1; }
   </style>
+
+  <div class="modal" id="m-missions" role="dialog" aria-modal="true" aria-labelledby="choose-title">
+    <div class="card">
+      <button class="x" type="button" id="close-choices" aria-label="返回">✕</button>
+      <h2 id="choose-title">選擇任務</h2>
+      <p>每個任務獨立開局，達標即過關。</p>
+      <div id="choices"></div>
+      <button class="btn soft" type="button" id="classic">一般模式 · 挑戰高分</button>
+    </div>
+  </div>
 
   <div class="modal" id="m-over" role="dialog" aria-modal="true" aria-labelledby="over-title">
     <div class="card">
       <h2 id="over-title">沒有位置了</h2>
+      <p id="over-goal" hidden></p>
       <p id="over-code"></p>
       <div id="over-badge"></div>
       <div class="stats">
         <div><span>本局分數</span><b id="over-score">0</b></div>
         <div><span>最高分</span><b id="over-best">0</b></div>
       </div>
+      <button class="btn pri" type="button" id="btn-continue" hidden></button>
       <button class="btn soft" type="button" id="btn-share-result">分享成績給家人</button>
       <div class="row">
         <button class="btn" type="button" id="btn-retry">同題再玩</button>
@@ -390,8 +417,8 @@
 
     function emptyBoard() { return Array(N * N).fill(-1); }
 
-    function newState(seed) {
-      return { seed, board: emptyBoard(), round: 0, tray: dealRound(seed, 0), score: 0, streak: 0, lines: 0, missions:false, peak:0, over: false };
+    function newState(seed, mission = null) {
+      return { seed, board: emptyBoard(), round: 0, tray: dealRound(seed, 0), score: 0, streak: 0, lines: 0, mission, peak:0, over: false };
     }
 
     function save() {
@@ -409,7 +436,18 @@
           Array.isArray(s.tray) && s.tray.length === 3 &&
           s.tray.every(p => p === null || (p && SHAPES[p.s] && WOODS[p.color])) &&
           s.board.every(v => Number.isInteger(v) && v >= -1 && v < WOODS.length);
-        if (ok) { state = Object.assign(newState(s.seed), s); return true; }
+        if (ok) {
+          state = Object.assign(newState(s.seed), s);
+          // 舊版以同一盤累計三個目標。沿用當時顯示的第一個未達目標。
+          if (s.missions) {
+            const pending = goals.findIndex(g => state[g.key] < g.target);
+            state.mission = pending < 0 ? goals.length - 1 : pending;
+          }
+          delete state.missions;
+          if (!Number.isInteger(state.mission) || !goals[state.mission]) state.mission = null;
+          if (missionWon()) state.over = true;
+          return true;
+        }
       } catch (e) {}
       return false;
     }
@@ -463,7 +501,6 @@
       rows.forEach(r => { for (let c = 0; c < N; c++) cleared.add(r * N + c); });
       cols.forEach(c => { for (let r = 0; r < N; r++) cleared.add(r * N + c); });
 
-      const previous = missionIndex();
       let gain = shape.cells.length;
       if (n > 0) {
         state.streak += 1;
@@ -477,13 +514,13 @@
       if (allClear) gain += 300;
       state.score += gain;
       state.peak = Math.max(state.peak,state.streak);
-      if (state.missions && missionIndex() > previous) toast('完成任務 · '+goals[previous].name);
+      const won = missionWon();
 
-      if (state.tray.every(x => x === null)) {
+      if (!won && state.tray.every(x => x === null)) {
         state.round += 1;
         state.tray = dealRound(state.seed, state.round);
       }
-      state.over = !state.tray.some(x => x && canPlaceAnywhere(state.board, SHAPES[x.s]));
+      state.over = won || !state.tray.some(x => x && canPlaceAnywhere(state.board, SHAPES[x.s]));
       if (state.score > best) best = state.score;
       save();
       return { placedIdx, color: p.color, cleared: [...cleared], lines: n, gain, streak: state.streak, allClear, over: state.over };
@@ -577,25 +614,55 @@
       {name:'乘勝追擊',what:'最高連擊',key:'peak',target:2},
       {name:'木藝達人',what:'累積分數',key:'score',target:500}
     ];
-    function missionIndex() {
-      const i = goals.findIndex(g=>state[g.key]<g.target);
-      return i < 0 ? goals.length : i;
+    function missionWon() {
+      const goal = goals[state.mission];
+      return !!goal && state[goal.key] >= goal.target;
     }
-    $('missionToggle').onclick = () => {
-      state.missions = !state.missions;
-      renderHud();
-      save();
+
+    function chooseMission() {
+      if (drag) return;
+      closeModal('m-over');
+      $('choices').replaceChildren();
+      goals.forEach((goal, index) => {
+        const button = document.createElement('button');
+        button.className = 'btn';
+        button.setAttribute('aria-current', String(index === state.mission));
+        button.innerHTML = '<span class="num">0' + (index+1) + '</span>' + goal.name +
+          '<small>' + goal.what + ' ' + goal.target + ' ›</small>';
+        button.onclick = () => switchMission(index);
+        $('choices').appendChild(button);
+      });
+      openModal('m-missions');
+      $('choices').firstElementChild.focus();
+    }
+    function switchMission(index) {
+      closeModal('m-missions');
+      if (state.mission === index && !state.over) return;
+      const begin = () => startGame(randomSeed(), '', index);
+      if (inProgress()) {
+        confirmThen('切換到' + (goals[index]?.name || '一般模式') + '？', '目前的棋盤和本局分數將重設，最高分會保留。', begin);
+      } else begin();
+    }
+    $('missionToggle').onclick = chooseMission;
+    $('classic').onclick = () => switchMission(null);
+    $('close-choices').onclick = () => {
+      closeModal('m-missions');
+      if (state.over) showOver();
     };
+
     function comboLabel() {
       return state.streak ? '連擊 ×'+state.streak+'　·　已消除 '+state.lines+' 條' : '已消除 '+state.lines+' 條';
     }
     function renderHud() {
-      const bar = $('mission'), index = missionIndex(), goal = goals[index];
-      $('missionToggle').setAttribute('aria-pressed',String(state.missions));
-      $('missionToggle').textContent = state.missions ? '任務中 ✓' : '任務模式';
-      bar.hidden = !state.missions;
-      bar.textContent = goal ? (index+1)+'/3　'+goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target : '★ 三項任務全數完成';
-      bar.style.setProperty('--progress',(goal ? 100*state[goal.key]/goal.target : 100)+'%');
+      const bar = $('mission'), goal = goals[state.mission];
+      $('missionToggle').setAttribute('aria-pressed', String(!!goal));
+      $('missionToggle').textContent = goal ? '切換任務' : '任務模式';
+      bar.hidden = !goal;
+      if (goal) {
+        bar.textContent = (state.mission+1)+'/'+goals.length+'　'+goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target;
+        bar.style.setProperty('--progress', Math.min(100, 100*state[goal.key]/goal.target)+'%');
+      }
+      for (const id of ['missionToggle','btn-new','btn-code']) $(id).disabled = state.over;
       $('score').textContent = state.score;
       $('best').textContent = best;
       $('code-label').textContent = makeCode(state.seed);
@@ -650,7 +717,10 @@
       } else {
         setTimeout(() => res.placedIdx.forEach(i => cells[i].classList.remove('placed')), 200);
       }
-      if (res.over) setTimeout(showOver, res.lines > 0 ? 900 : 450);
+      if (res.over) {
+        const finished = state;
+        setTimeout(() => { if (state === finished) showOver(); }, res.lines ? 650 : 300);
+      }
     }
 
     /* =========================================================================
@@ -769,12 +839,10 @@
     $('btn-confirm-no').onclick = () => { confirmAction = null; closeModal('m-confirm'); };
     $('btn-confirm-yes').onclick = () => { const a = confirmAction; confirmAction = null; closeModal('m-confirm'); if (a) a(); };
 
-    function startGame(seed, msg) {
-      const missions = state?.missions ?? false;
-      state = newState(seed);
-      state.missions = missions;
+    function startGame(seed, msg, mission = state?.mission ?? null) {
+      state = newState(seed, mission);
       save();
-      ['m-over', 'm-code'].forEach(closeModal);
+      ['m-over', 'm-missions', 'm-code'].forEach(closeModal);
       $('hint').textContent = '把木塊拖進木盤，湊滿一整列或一整行就會消除';
       renderAll();
       if (msg) toast(msg);
@@ -789,12 +857,24 @@
     }
 
     function showOver() {
+      if (!state.over) return;
+      const goal = goals[state.mission], won = missionWon();
+      const next = won && goals[state.mission + 1];
+      $('m-over').classList.toggle('won', won);
+      $('over-title').textContent = won ? '任務過關！' : '沒有位置了';
+      $('over-goal').hidden = !goal;
+      $('over-goal').textContent = goal ? goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target : '';
+      $('btn-continue').hidden = !next;
+      $('btn-continue').textContent = next ? '下一個任務 · '+next.name+' →' : '';
+      $('btn-over-new').textContent = goal ? '選擇任務' : '開始新局';
+      $('btn-retry').textContent = goal ? '重玩本關' : '同題再玩';
       const isBest = state.score > 0 && state.score >= best;
       $('over-score').textContent = state.score;
       $('over-best').textContent = best;
       $('over-code').textContent = `題號 ${makeCode(state.seed)}・消除 ${state.lines} 條`;
       $('over-badge').innerHTML = isBest ? '<span class="badge">新紀錄！</span>' : '';
       openModal('m-over');
+      $(next ? 'btn-continue' : 'btn-over-new').focus({preventScroll:true});
     }
 
     function copyText(text, okMsg) {
@@ -820,7 +900,13 @@
     }
 
     $('btn-new').onclick = () => requestStart(randomSeed(), '已開始新局');
-    $('btn-over-new').onclick = () => startGame(randomSeed(), '已開始新局');
+    $('btn-continue').onclick = () => {
+      if (missionWon() && goals[state.mission+1]) startGame(randomSeed(), '', state.mission+1);
+    };
+    $('btn-over-new').onclick = () => {
+      if (goals[state.mission]) chooseMission();
+      else startGame(randomSeed(), '已開始新局');
+    };
     $('btn-retry').onclick = () => startGame(state.seed, `再挑戰一次 ${makeCode(state.seed)}`);
     $('btn-share-result').onclick = () => shareText(
       `我在「木塊消除」拿到 ${state.score} 分（題號 ${makeCode(state.seed)}）！同一組木塊，換你挑戰：`, shareUrl(state.seed));
@@ -865,7 +951,7 @@
         renderAll();
         if (state.round > 0 || state.score > 0) $('hint').textContent = '';
         if (linked !== null) acceptChallenge(linked);
-        else if (state.over) setTimeout(showOver, 300);
+        else if (state.over) showOver();
       } else {
         startGame(linked !== null ? linked : randomSeed(), linked !== null ? `已載入挑戰 ${makeCode(linked)}` : '');
       }
