@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#5a3e2b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="木塊消除">
+  <meta name="description" content="木質風格的消方塊遊戲：把木塊拖進 8×8 木盤，湊滿整列或整行就消除。可加入主畫面離線玩，支援同題挑戰。">
+  <title>木塊消除｜木質系列</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    /*
+      VOICE   溫潤、手作感：像一盒上了油的木積木，不吵不閃
+      IDEA    胡桃木托盤上擺放拼木塊；消除時木塊被「收走」
+      PICTURE 8×8 木盤本身就是主畫面，下方是三塊待放的木塊
+      COLOUR  胡桃木框、楓木底、森林綠點綴（與數獨 Pro 木質版同一系列）
+      TYPE    Noto Sans TC 標題 + Fredoka 圓體數字
+    */
+    :root {
+      color-scheme: light;
+      --bg: #f1e6d4; --ink: #3d3128; --muted: #85725b;
+      --walnut: #5a3e2b; --walnut-d: #3f2614; --walnut-l: #8b5a2b;
+      --maple: #fffaf2; --slot: #e9dcc6; --slot-d: #d6c4a6;
+      --green: #4a6d37; --green-d: #3b572d; --green-l: #dfe9d3;
+      --red: #b5452c;
+      --bw: min(calc(100vw - 28px), 440px, calc(100dvh - 360px));
+    }
+    * { box-sizing: border-box; min-width: 0; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; color: var(--ink);
+      font: 16px/1.5 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        repeating-linear-gradient(92deg, rgba(139,90,43,.035) 0 2px, transparent 2px 9px),
+        repeating-linear-gradient(88deg, rgba(111,69,32,.04) 0 1px, transparent 1px 23px);
+      overscroll-behavior: none; overflow-x: clip;
+      -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+      padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      display: flex; flex-direction: column;
+    }
+    button { font: inherit; color: inherit; touch-action: manipulation; cursor: pointer; }
+    button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+    .num { font-family: 'Fredoka', 'Noto Sans TC', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body>
+
+  <style>
+    .top {
+      position: sticky; top: 0; z-index: 20;
+      padding: calc(env(safe-area-inset-top) + 8px) 14px 8px;
+      background: linear-gradient(180deg, #6f4520, var(--walnut));
+      border-bottom: 1px solid var(--walnut-d);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; color: #f4ead9; }
+    .brand svg { width: 30px; height: 30px; flex: none; }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 900; letter-spacing: .02em; line-height: 1.1; }
+    .brand small { display: block; font-size: 11px; font-weight: 500; color: #d9c4a5; }
+    .btn-top {
+      min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px;
+      background: var(--green-l); color: var(--green-d); font-weight: 700; font-size: 14px;
+      display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 0 rgba(0,0,0,.2);
+    }
+    .btn-top:active { background: #c3d6ae; }
+    .btn-top svg { width: 16px; height: 16px; }
+  </style>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 30 30" aria-hidden="true">
+        <rect x="1" y="1" width="28" height="28" rx="7" fill="#3f2614"/>
+        <rect x="5" y="5" width="9" height="9" rx="2" fill="#e9c58d"/>
+        <rect x="16" y="5" width="9" height="9" rx="2" fill="#4a6d37"/>
+        <rect x="5" y="16" width="9" height="9" rx="2" fill="#a8692f"/>
+        <rect x="16" y="16" width="9" height="9" rx="2" fill="#e9c58d"/>
+      </svg>
+      <div><h1>木塊消除</h1><small>木質系列</small></div>
+    </div>
+    <button class="btn-top" id="btn-new" type="button">
+      <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.6m14.9 2A8 8 0 004.6 9m0 0H9m11 11v-5h-.6m0 0a8 8 0 01-15.4-2m15.4 2H15"/></svg>
+      新局
+    </button>
+  </header>
+
+  <style>
+    main { flex: 1; width: 100%; max-width: 480px; margin: 0 auto; padding: 10px 14px 14px; display: flex; flex-direction: column; align-items: center; }
+    .hud { width: var(--bw); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .best { display: flex; align-items: center; gap: 5px; color: var(--walnut-l); font-weight: 700; font-size: 17px; }
+    .best svg { width: 20px; height: 20px; flex: none; }
+    .score-wrap { text-align: center; line-height: 1; }
+    .score-label { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .1em; }
+    #score { font-size: clamp(38px, 11vw, 50px); font-weight: 700; color: var(--walnut-d); display: block; margin-top: 2px; }
+    #score.bump { animation: bump .32s ease-out; }
+    @keyframes bump { 40% { transform: scale(1.12); } }
+    .code-btn {
+      justify-self: end; min-height: 36px; padding: 0 10px; border-radius: 9px;
+      border: 1px solid #c3d6ae; background: var(--green-l); color: var(--green-d);
+      font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    }
+    .code-btn svg { width: 14px; height: 14px; }
+    .combo {
+      height: 22px; margin-bottom: 4px; font-size: 14px; font-weight: 900; color: var(--green);
+      opacity: 0; transition: opacity .2s;
+    }
+    .combo.on { opacity: 1; }
+  </style>
+  <main>
+    <section class="hud" aria-label="分數">
+      <div class="best" title="最高分">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#c8963e" d="M3 8l4.5 3.5L12 5l4.5 6.5L21 8l-2 10H5z"/><rect x="5" y="19" width="14" height="2.4" rx="1" fill="#a8692f"/></svg>
+        <span class="num" id="best">0</span>
+      </div>
+      <div class="score-wrap">
+        <div class="score-label">分數</div>
+        <span class="num" id="score">0</span>
+      </div>
+      <button class="code-btn" id="btn-code" type="button" title="同題挑戰：分享或輸入題號">
+        <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 21V4m0 0h11l-1.5 4L15 12H4"/></svg>
+        <span class="num" id="code-label">題號</span>
+      </button>
+    </section>
+    <div class="combo" id="combo" aria-live="polite"></div>
+
+    <style>
+      .board-wrap { position: relative; width: var(--bw); }
+      #board {
+        width: 100%; aspect-ratio: 1; padding: 3.2%; border-radius: 16px;
+        background: linear-gradient(160deg, #6f4520, var(--walnut) 45%, var(--walnut-d));
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.25), 0 10px 22px rgba(63,38,20,.28);
+        display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); gap: 1.1%;
+        touch-action: none;
+      }
+      .cell { border-radius: 16%; background: var(--slot); box-shadow: inset 0 2px 3px rgba(63,38,20,.28), inset 0 -1px 0 rgba(255,255,255,.4); position: relative; }
+      .cell.hl { background: #d6e4c6; box-shadow: inset 0 0 0 2px var(--green), inset 0 2px 3px rgba(63,38,20,.2); }
+      .cell > .blk { position: absolute; inset: 0; }
+      .cell.ghost > .blk { opacity: .45; }
+      .cell.clearing > .blk { animation: lift .34s ease-in forwards; }
+      @keyframes lift { 30% { transform: scale(1.12); filter: brightness(1.25); } 100% { transform: scale(.2) translateY(-30%); opacity: 0; } }
+      .cell.placed > .blk { animation: drop .18s ease-out; }
+      @keyframes drop { from { transform: scale(1.12); } }
+
+      /* 木塊：底色由 --c 決定，亮面、暗面與木紋都由它推得 */
+      .blk {
+        --c: #cf9c58;
+        border-radius: 16%;
+        background:
+          repeating-linear-gradient(103deg, rgba(60,30,10,.09) 0 1.5px, transparent 1.5px 5px),
+          linear-gradient(150deg, color-mix(in srgb, var(--c) 70%, #fff) 0%, var(--c) 48%, color-mix(in srgb, var(--c) 72%, #000) 100%);
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.38), inset 0 -3px 0 rgba(0,0,0,.24), inset 0 0 0 1px rgba(40,20,5,.22), 0 1px 1px rgba(40,20,5,.25);
+      }
+      .pop {
+        position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; z-index: 5;
+        font-family: 'Fredoka', sans-serif; font-weight: 700; font-size: clamp(30px, 9vw, 44px); color: #fffaf2;
+        text-shadow: 0 2px 0 var(--walnut-d), 0 0 14px rgba(63,38,20,.6); white-space: nowrap;
+        animation: pop 1s ease-out forwards;
+      }
+      .pop small { display: block; text-align: center; font-family: 'Noto Sans TC', sans-serif; font-size: .5em; font-weight: 900; color: var(--green-l); }
+      @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%); } }
+    </style>
+    <div class="board-wrap">
+      <div id="board" role="grid" aria-label="8×8 木盤"></div>
+    </div>
+
+    <style>
+      #tray { width: var(--bw); height: calc(var(--bw) * .36); margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; touch-action: none; }
+      .slot { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 14px; touch-action: none; }
+      .slot.can { cursor: grab; }
+      .slot.blocked .piece { opacity: .35; filter: grayscale(.6); }
+      .slot.lifted .piece { opacity: .18; }
+      .piece { position: relative; transition: opacity .15s; }
+      .piece .blk { position: absolute; }
+      #float { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; display: none; filter: drop-shadow(0 8px 10px rgba(40,20,5,.35)); }
+      #float .blk { position: absolute; }
+      .hint { margin-top: 10px; font-size: 13px; color: var(--muted); text-align: center; min-height: 20px; }
+    </style>
+    <section id="tray" aria-label="待放木塊"></section>
+    <p class="hint" id="hint">把木塊拖進木盤，湊滿一整列或一整行就會消除</p>
+  </main>
+  <div id="float" aria-hidden="true"></div>
+
+  <style>
+    .modal { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; padding: 18px; background: rgba(42,33,27,.5); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+    .modal.show { display: flex; }
+    .card { width: 100%; max-width: 360px; background: var(--maple); border: 1px solid #e2d5c1; border-radius: 20px; padding: 22px 20px 18px; box-shadow: 0 18px 40px rgba(40,20,5,.35); text-align: center; }
+    .card h2 { margin: 0 0 4px; font-size: 24px; font-weight: 900; color: var(--walnut-d); }
+    .card h3 { margin: 0; font-size: 17px; font-weight: 900; color: var(--walnut-d); }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; padding: 12px; border-radius: 14px; background: #f7f1e8; border: 1px solid #e2d5c1; }
+    .stats div span { display: block; font-size: 12px; color: var(--muted); }
+    .stats b { font-family: 'Fredoka', sans-serif; font-size: 28px; color: var(--walnut-d); }
+    .badge { display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 999px; background: var(--green); color: #fff; font-size: 13px; font-weight: 700; }
+    .btn { min-height: 46px; width: 100%; border-radius: 12px; border: 1px solid #cfbea4; background: #fff; font-size: 15px; font-weight: 700; color: var(--ink); }
+    .btn.pri { background: var(--green); border-color: var(--green); color: #fff; }
+    .btn.soft { background: var(--green-l); border-color: #c3d6ae; color: var(--green-d); }
+    .btn:active { filter: brightness(.94); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .x { float: right; margin: -8px -8px 0 0; width: 40px; height: 40px; border: 0; background: none; border-radius: 10px; color: var(--muted); }
+    .codebox { margin: 12px 0; padding: 12px; border-radius: 14px; background: #f7f1e8; border: 1px solid #e2d5c1; }
+    .codebox b { display: block; font-family: 'Fredoka', sans-serif; font-size: 30px; letter-spacing: .06em; color: var(--green-d); }
+    .field { display: flex; gap: 8px; margin-top: 6px; }
+    .field input { flex: 1; height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid #cfbea4; background: #fff; font: 600 17px 'Fredoka', sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--ink); -webkit-user-select: text; user-select: text; }
+    .field input:focus { outline: 3px solid #9fbd84; outline-offset: 0; }
+    .field .btn { width: auto; padding: 0 18px; }
+    .sep { margin-top: 16px; padding-top: 14px; border-top: 1px solid #e2d5c1; text-align: left; }
+    .sep label { font-size: 13px; font-weight: 700; }
+    .sep p { font-size: 12px; margin-top: 6px; }
+    #toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 12px; background: #3d3128; color: #fffaf2; font-size: 14px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); text-align: center; }
+    #toast.on { opacity: 1; }
+  </style>
+
+  <div class="modal" id="m-over" role="dialog" aria-modal="true" aria-labelledby="over-title">
+    <div class="card">
+      <h2 id="over-title">沒有位置了</h2>
+      <p id="over-code"></p>
+      <div id="over-badge"></div>
+      <div class="stats">
+        <div><span>本局分數</span><b id="over-score">0</b></div>
+        <div><span>最高分</span><b id="over-best">0</b></div>
+      </div>
+      <button class="btn soft" type="button" id="btn-share-result">分享成績給家人</button>
+      <div class="row">
+        <button class="btn" type="button" id="btn-retry">同題再玩</button>
+        <button class="btn pri" type="button" id="btn-over-new">開始新局</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="m-code" role="dialog" aria-modal="true" aria-labelledby="code-title">
+    <div class="card">
+      <button class="x" type="button" id="btn-code-close" aria-label="關閉">
+        <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+      <h3 id="code-title" style="text-align:left">同題挑戰</h3>
+      <p style="text-align:left;margin-top:6px">同一組題號，每個人拿到的木塊順序都一樣。把題號傳給家人，比誰分數高。</p>
+      <div class="codebox"><p>目前題號</p><b id="code-now">—</b></div>
+      <div class="row" style="margin-top:0">
+        <button class="btn" type="button" id="btn-copy-code">複製題號</button>
+        <button class="btn pri" type="button" id="btn-share-code">分享連結</button>
+      </div>
+      <div class="sep">
+        <label for="code-input">輸入家人的題號</label>
+        <div class="field">
+          <input id="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="例如 B-123456">
+          <button class="btn pri" type="button" id="btn-code-go">開始</button>
+        </div>
+        <p>格式：B 加 6 位數字</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="m-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="card" style="text-align:left">
+      <h3 id="confirm-title">確認</h3>
+      <p id="confirm-msg" style="margin-top:8px">確定嗎？</p>
+      <div class="row" style="margin-top:18px">
+        <button class="btn" type="button" id="btn-confirm-no">取消</button>
+        <button class="btn pri" type="button" id="btn-confirm-yes">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" role="status"></div>
+
+  <script>
+    /* =========================================================================
+       木塊消除｜木質系列
+       8×8 木盤、一次三塊、整列／整行消除、連擊加分；題號決定木塊順序（同題挑戰）
+       ========================================================================= */
+    const N = 8;
+    const STORAGE_KEY = 'block_puzzle_wood_v1';
+    const BEST_KEY = 'block_puzzle_wood_best';
+    const WOODS = ['#e9c58d', '#cf9c58', '#a8692f', '#7a4f2c', '#b04a33', '#5f8a3f'];
+
+    /* ---------- 可重現亂數：題號（種子）+ 第幾輪 → 同樣的三塊 ---------- */
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function mix(a, b) {
+      let h = Math.imul((a ^ 0x9E3779B1) >>> 0, 0x85EBCA6B) ^ Math.imul((b + 0x7F4A7C15) >>> 0, 0xC2B2AE35);
+      h ^= h >>> 16; h = Math.imul(h, 0x45D9F3B); h ^= h >>> 16;
+      return h >>> 0;
+    }
+
+    /* ---------- 木塊形狀：基本形 + 旋轉／鏡像展開 ---------- */
+    const FAMILIES = [
+      { w: 3, cells: [[0,0]], rot: 1 },
+      { w: 6, cells: [[0,0],[0,1]], rot: 2 },
+      { w: 6, cells: [[0,0],[0,1],[0,2]], rot: 2 },
+      { w: 4, cells: [[0,0],[0,1],[0,2],[0,3]], rot: 2 },
+      { w: 2, cells: [[0,0],[0,1],[0,2],[0,3],[0,4]], rot: 2 },
+      { w: 6, cells: [[0,0],[0,1],[1,0],[1,1]], rot: 1 },
+      { w: 2, cells: [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]], rot: 1 },
+      { w: 3, cells: [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]], rot: 2 },
+      { w: 6, cells: [[0,0],[1,0],[1,1]], rot: 4 },
+      { w: 4, cells: [[0,0],[1,0],[2,0],[2,1]], rot: 4, mirror: true },
+      { w: 4, cells: [[0,0],[0,1],[0,2],[1,1]], rot: 4 },
+      { w: 3, cells: [[0,1],[0,2],[1,0],[1,1]], rot: 2, mirror: true },
+      { w: 3, cells: [[0,0],[1,0],[2,0],[2,1],[2,2]], rot: 4 }
+    ];
+    function normalize(cells) {
+      const minR = Math.min(...cells.map(p => p[0])), minC = Math.min(...cells.map(p => p[1]));
+      return cells.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    }
+    const SHAPES = [];   // { cells, h, w, weight }
+    FAMILIES.forEach(f => {
+      const variants = new Map();
+      const bases = f.mirror ? [f.cells, f.cells.map(([r, c]) => [r, -c])] : [f.cells];
+      bases.forEach(base => {
+        let cur = base;
+        for (let i = 0; i < f.rot; i++) {
+          const n = normalize(cur);
+          variants.set(JSON.stringify(n), n);
+          cur = cur.map(([r, c]) => [c, -r]);
+        }
+      });
+      const list = [...variants.values()];
+      list.forEach(cells => SHAPES.push({
+        cells, weight: f.w / list.length,
+        h: Math.max(...cells.map(p => p[0])) + 1, w: Math.max(...cells.map(p => p[1])) + 1
+      }));
+    });
+    const TOTAL_W = SHAPES.reduce((s, x) => s + x.weight, 0);
+
+    /** 第 round 輪的三塊只由（種子, 輪數）決定，與盤面無關 → 同題挑戰公平 */
+    function dealRound(seed, round) {
+      const rnd = mulberry32(mix(seed, round));
+      const out = [];
+      for (let i = 0; i < 3; i++) {
+        let x = rnd() * TOTAL_W, k = 0;
+        while (k < SHAPES.length - 1 && (x -= SHAPES[k].weight) >= 0) k++;
+        out.push({ s: k, color: Math.floor(rnd() * WOODS.length) });
+      }
+      return out;
+    }
+
+    /* ---------- 狀態 ---------- */
+    let state = null;
+    let best = 0;
+
+    function emptyBoard() { return Array(N * N).fill(-1); }
+
+    function newState(seed) {
+      return { seed, board: emptyBoard(), round: 0, tray: dealRound(seed, 0), score: 0, streak: 0, lines: 0, over: false };
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(BEST_KEY, String(best));
+      } catch (e) { /* 無痕模式等情況無法儲存，遊戲照常進行 */ }
+    }
+
+    function load() {
+      try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { best = 0; }
+      try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        const ok = s && Number.isInteger(s.seed) && Array.isArray(s.board) && s.board.length === N * N &&
+          Array.isArray(s.tray) && s.tray.length === 3 &&
+          s.tray.every(p => p === null || (p && SHAPES[p.s] && WOODS[p.color])) &&
+          s.board.every(v => Number.isInteger(v) && v >= -1 && v < WOODS.length);
+        if (ok) { state = Object.assign(newState(s.seed), s); return true; }
+      } catch (e) {}
+      return false;
+    }
+
+    /* ---------- 規則 ---------- */
+    function fits(board, shape, r0, c0) {
+      for (const [r, c] of shape.cells) {
+        const rr = r0 + r, cc = c0 + c;
+        if (rr < 0 || cc < 0 || rr >= N || cc >= N || board[rr * N + cc] !== -1) return false;
+      }
+      return true;
+    }
+    function canPlaceAnywhere(board, shape) {
+      for (let r = 0; r <= N - shape.h; r++)
+        for (let c = 0; c <= N - shape.w; c++)
+          if (fits(board, shape, r, c)) return true;
+      return false;
+    }
+    /** 放入後會滿的列與行 */
+    function fullLines(board) {
+      const rows = [], cols = [];
+      for (let i = 0; i < N; i++) {
+        let fr = true, fc = true;
+        for (let j = 0; j < N; j++) {
+          if (board[i * N + j] === -1) fr = false;
+          if (board[j * N + i] === -1) fc = false;
+        }
+        if (fr) rows.push(i);
+        if (fc) cols.push(i);
+      }
+      return { rows, cols };
+    }
+    /** 消除 n 條線的基本分：10、30、60、100…；乘上連擊倍數 */
+    function lineScore(n, streak) { return 10 * n * (n + 1) / 2 * Math.max(1, streak); }
+
+    /** 放置第 slot 塊到 (r0, c0)。回傳結果供畫面與測試使用，不合法回傳 null */
+    function place(slot, r0, c0) {
+      if (state.over) return null;
+      const p = state.tray[slot];
+      if (!p) return null;
+      const shape = SHAPES[p.s];
+      if (!fits(state.board, shape, r0, c0)) return null;
+
+      const placedIdx = shape.cells.map(([r, c]) => (r0 + r) * N + (c0 + c));
+      placedIdx.forEach(i => { state.board[i] = p.color; });
+      state.tray[slot] = null;
+
+      const { rows, cols } = fullLines(state.board);
+      const n = rows.length + cols.length;
+      const cleared = new Set();
+      rows.forEach(r => { for (let c = 0; c < N; c++) cleared.add(r * N + c); });
+      cols.forEach(c => { for (let r = 0; r < N; r++) cleared.add(r * N + c); });
+
+      let gain = shape.cells.length;
+      if (n > 0) {
+        state.streak += 1;
+        gain += lineScore(n, state.streak);
+        state.lines += n;
+      } else {
+        state.streak = 0;
+      }
+      cleared.forEach(i => { state.board[i] = -1; });
+      const allClear = n > 0 && state.board.every(v => v === -1);
+      if (allClear) gain += 300;
+      state.score += gain;
+
+      if (state.tray.every(x => x === null)) {
+        state.round += 1;
+        state.tray = dealRound(state.seed, state.round);
+      }
+      state.over = !state.tray.some(x => x && canPlaceAnywhere(state.board, SHAPES[x.s]));
+      if (state.score > best) best = state.score;
+      save();
+      return { placedIdx, color: p.color, cleared: [...cleared], lines: n, gain, streak: state.streak, allClear, over: state.over };
+    }
+
+    /* ---------- 題號 ---------- */
+    function makeCode(seed) { return `B-${String(seed).padStart(6, '0')}`; }
+    function parseCode(text) {
+      const m = String(text || '').trim().toUpperCase().replace(/[\s－—_]/g, '-').match(/^B-?(\d{6})$/);
+      return m ? parseInt(m[1], 10) : null;
+    }
+    function shareUrl(seed) { return `${location.origin}${location.pathname}#${makeCode(seed)}`; }
+    function randomSeed() { return Math.floor(Math.random() * 1000000); }
+    function inProgress() { return state && !state.over && (state.score > 0 || state.round > 0); }
+
+    /* =========================================================================
+       畫面
+       ========================================================================= */
+    const $ = id => document.getElementById(id);
+    const boardEl = $('board'), trayEl = $('tray'), floatEl = $('float');
+    const cells = [];
+    for (let i = 0; i < N * N; i++) {
+      const d = document.createElement('div');
+      d.className = 'cell';
+      boardEl.appendChild(d);
+      cells.push(d);
+    }
+
+    function blk(color) {
+      const b = document.createElement('div');
+      b.className = 'blk';
+      b.style.setProperty('--c', WOODS[color]);
+      return b;
+    }
+
+    function renderBoard() {
+      for (let i = 0; i < N * N; i++) {
+        const cell = cells[i], v = state.board[i];
+        cell.className = 'cell';
+        const has = cell.firstChild;
+        if (v === -1) { if (has) cell.textContent = ''; continue; }
+        if (!has) cell.appendChild(blk(v));
+        else cell.firstChild.style.setProperty('--c', WOODS[v]);
+      }
+    }
+
+    function pieceEl(p, size, gap) {
+      const shape = SHAPES[p.s];
+      const wrap = document.createElement('div');
+      wrap.className = 'piece';
+      wrap.style.width = `${shape.w * size + (shape.w - 1) * gap}px`;
+      wrap.style.height = `${shape.h * size + (shape.h - 1) * gap}px`;
+      shape.cells.forEach(([r, c]) => {
+        const b = blk(p.color);
+        b.style.width = b.style.height = `${size}px`;
+        b.style.left = `${c * (size + gap)}px`;
+        b.style.top = `${r * (size + gap)}px`;
+        wrap.appendChild(b);
+      });
+      return wrap;
+    }
+
+    function metrics() {
+      const a = cells[0].getBoundingClientRect(), b = cells[1].getBoundingClientRect();
+      const pitch = b.left - a.left;
+      return { left: a.left, top: a.top, size: a.width, gap: pitch - a.width, pitch };
+    }
+
+    function renderTray() {
+      trayEl.textContent = '';
+      const m = metrics();
+      const slotW = trayEl.clientWidth / 3, slotH = trayEl.clientHeight;
+      state.tray.forEach((p, i) => {
+        const slot = document.createElement('div');
+        slot.className = 'slot';
+        slot.dataset.slot = i;
+        if (p) {
+          const shape = SHAPES[p.s];
+          const size = Math.min(m.size * 0.55, (slotW - 12) / Math.max(shape.w, 3.2), (slotH - 8) / Math.max(shape.h, 3.2));
+          slot.appendChild(pieceEl(p, size, Math.max(2, size * 0.08)));
+          const ok = canPlaceAnywhere(state.board, shape);
+          slot.classList.add(ok ? 'can' : 'blocked');
+          slot.setAttribute('aria-label', ok ? `木塊 ${i + 1}，${shape.cells.length} 格` : `木塊 ${i + 1}，目前放不下`);
+        }
+        trayEl.appendChild(slot);
+      });
+    }
+
+    function renderHud() {
+      $('score').textContent = state.score;
+      $('best').textContent = best;
+      $('code-label').textContent = makeCode(state.seed);
+      const combo = $('combo');
+      combo.textContent = state.streak >= 2 ? `連擊 ×${state.streak}` : '';
+      combo.classList.toggle('on', state.streak >= 2);
+    }
+
+    function renderAll() { renderBoard(); renderTray(); renderHud(); }
+
+    let toastT = null;
+    function toast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.add('on');
+      clearTimeout(toastT);
+      toastT = setTimeout(() => t.classList.remove('on'), 2200);
+    }
+
+    function popText(main, sub) {
+      const el = document.createElement('div');
+      el.className = 'pop';
+      el.textContent = main;
+      if (sub) { const s = document.createElement('small'); s.textContent = sub; el.appendChild(s); }
+      boardEl.parentElement.appendChild(el);
+      setTimeout(() => el.remove(), 1000);
+    }
+
+    /* ---------- 放置後的動畫 ---------- */
+    function animateResult(res) {
+      renderTray();
+      renderHud();
+      const sc = $('score');
+      sc.classList.remove('bump'); void sc.offsetWidth; sc.classList.add('bump');
+      // 先畫出放下的木塊，再讓要消除的木塊「被收走」
+      res.placedIdx.forEach(i => {
+        const cell = cells[i];
+        if (!cell.firstChild) cell.appendChild(blk(res.color));
+        else cell.firstChild.style.setProperty('--c', WOODS[res.color]);
+        cell.classList.add('placed');
+      });
+      if (res.lines > 0) {
+        res.cleared.forEach(i => cells[i].classList.add('clearing'));
+        const sub = res.allClear ? '全盤清空 +300' : (res.streak >= 2 ? `連擊 ×${res.streak}` : (res.lines >= 2 ? `${res.lines} 條一起消` : ''));
+        popText(`+${res.gain}`, sub);
+        try { navigator.vibrate && navigator.vibrate(res.lines >= 2 ? [30, 40, 30] : 25); } catch (e) {}
+        setTimeout(renderBoard, 340);
+      } else {
+        setTimeout(() => res.placedIdx.forEach(i => cells[i].classList.remove('placed')), 200);
+      }
+      if (res.over) setTimeout(showOver, res.lines > 0 ? 900 : 450);
+    }
+
+    /* =========================================================================
+       拖放：手指拖曳時木塊浮在手指上方，不會被手指擋住
+       ========================================================================= */
+    let drag = null;
+
+    function clearPreview() {
+      cells.forEach(c => c.classList.remove('hl', 'ghost'));
+      cells.forEach((c, i) => { if (state.board[i] === -1 && c.firstChild) c.textContent = ''; });
+    }
+
+    function showPreview(shape, color, r0, c0) {
+      clearPreview();
+      const tmp = state.board.slice();
+      shape.cells.forEach(([r, c]) => {
+        const i = (r0 + r) * N + (c0 + c);
+        tmp[i] = color;
+        const cell = cells[i];
+        cell.appendChild(blk(color));
+        cell.classList.add('ghost');
+      });
+      const { rows, cols } = fullLines(tmp);
+      rows.forEach(r => { for (let c = 0; c < N; c++) cells[r * N + c].classList.add('hl'); });
+      cols.forEach(c => { for (let r = 0; r < N; r++) cells[r * N + c].classList.add('hl'); });
+    }
+
+    function onDown(e) {
+      const slot = e.target.closest('.slot');
+      if (!slot || drag || state.over || anyModalOpen()) return;
+      const i = +slot.dataset.slot, p = state.tray[i];
+      if (!p) return;
+      e.preventDefault();
+      const m = metrics();
+      const shape = SHAPES[p.s];
+      floatEl.textContent = '';
+      floatEl.appendChild(pieceEl(p, m.size, m.gap));
+      floatEl.style.display = 'block';
+      const touch = e.pointerType !== 'mouse';
+      drag = {
+        slot: i, p, shape, m, id: e.pointerId, target: null,
+        w: shape.w * m.pitch - m.gap, h: shape.h * m.pitch - m.gap,
+        lift: touch ? m.pitch * 1.6 : 0
+      };
+      slot.classList.add('lifted');
+      try { slot.setPointerCapture(e.pointerId); } catch (err) {}
+      moveTo(e.clientX, e.clientY);
+    }
+
+    function moveTo(x, y) {
+      const d = drag;
+      // 滑鼠：木塊中心對準游標；觸控：木塊底部在手指上方
+      const left = x - d.w / 2;
+      const top = d.lift ? y - d.h - d.lift * 0.55 : y - d.h / 2;
+      floatEl.style.transform = `translate(${left}px, ${top}px)`;
+      const c0 = Math.round((left - d.m.left) / d.m.pitch);
+      const r0 = Math.round((top - d.m.top) / d.m.pitch);
+      if (fits(state.board, d.shape, r0, c0)) {
+        if (!d.target || d.target[0] !== r0 || d.target[1] !== c0) {
+          d.target = [r0, c0];
+          showPreview(d.shape, d.p.color, r0, c0);
+        }
+      } else if (d.target) {
+        d.target = null;
+        clearPreview();
+      }
+    }
+
+    function onMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      e.preventDefault();
+      moveTo(e.clientX, e.clientY);
+    }
+
+    function onUp(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      floatEl.style.display = 'none';
+      clearPreview();
+      const slotEl = trayEl.querySelector(`[data-slot="${d.slot}"]`);
+      if (slotEl) slotEl.classList.remove('lifted');
+      if (d.target && e.type === 'pointerup') {
+        const res = place(d.slot, d.target[0], d.target[1]);
+        if (res) { $('hint').textContent = ''; animateResult(res); return; }
+      }
+    }
+
+    trayEl.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    // iOS：拖曳中禁止整頁捲動
+    document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+    window.addEventListener('resize', () => { if (!drag) renderTray(); });
+
+    /* =========================================================================
+       對話框、分享與遊戲流程
+       ========================================================================= */
+    function anyModalOpen() { return !!document.querySelector('.modal.show'); }
+    function openModal(id) { $(id).classList.add('show'); }
+    function closeModal(id) { $(id).classList.remove('show'); }
+
+    let confirmAction = null;
+    function confirmThen(title, msg, action) {
+      $('confirm-title').textContent = title;
+      $('confirm-msg').textContent = msg;
+      confirmAction = action;
+      openModal('m-confirm');
+    }
+    $('btn-confirm-no').onclick = () => { confirmAction = null; closeModal('m-confirm'); };
+    $('btn-confirm-yes').onclick = () => { const a = confirmAction; confirmAction = null; closeModal('m-confirm'); if (a) a(); };
+
+    function startGame(seed, msg) {
+      state = newState(seed);
+      save();
+      ['m-over', 'm-code'].forEach(closeModal);
+      $('hint').textContent = '把木塊拖進木盤，湊滿一整列或一整行就會消除';
+      renderAll();
+      if (msg) toast(msg);
+    }
+
+    function requestStart(seed, msg, title) {
+      if (inProgress()) {
+        confirmThen(title || '開始新局？', '目前這一局的進度會被覆蓋。', () => startGame(seed, msg));
+      } else {
+        startGame(seed, msg);
+      }
+    }
+
+    function showOver() {
+      const isBest = state.score > 0 && state.score >= best;
+      $('over-score').textContent = state.score;
+      $('over-best').textContent = best;
+      $('over-code').textContent = `題號 ${makeCode(state.seed)}・消除 ${state.lines} 條`;
+      $('over-badge').innerHTML = isBest ? '<span class="badge">新紀錄！</span>' : '';
+      openModal('m-over');
+    }
+
+    function copyText(text, okMsg) {
+      const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+        document.body.appendChild(ta); ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+        toast(ok ? okMsg : '無法自動複製，請手動記下題號');
+      };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast(okMsg)).catch(fallback);
+      else fallback();
+    }
+    async function shareText(text, url) {
+      if (navigator.share) {
+        try { await navigator.share({ text, url }); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      copyText(`${text}\n${url}`, '已複製，可以貼到 LINE 給家人');
+    }
+
+    $('btn-new').onclick = () => requestStart(randomSeed(), '已開始新局');
+    $('btn-over-new').onclick = () => startGame(randomSeed(), '已開始新局');
+    $('btn-retry').onclick = () => startGame(state.seed, `再挑戰一次 ${makeCode(state.seed)}`);
+    $('btn-share-result').onclick = () => shareText(
+      `我在「木塊消除」拿到 ${state.score} 分（題號 ${makeCode(state.seed)}）！同一組木塊，換你挑戰：`, shareUrl(state.seed));
+
+    $('btn-code').onclick = () => { $('code-now').textContent = makeCode(state.seed); $('code-input').value = ''; openModal('m-code'); };
+    $('btn-code-close').onclick = () => closeModal('m-code');
+    $('btn-copy-code').onclick = () => copyText(makeCode(state.seed), `已複製題號 ${makeCode(state.seed)}`);
+    $('btn-share-code').onclick = () => shareText(`來玩「木塊消除」同一組木塊，比比看誰分數高！題號 ${makeCode(state.seed)}`, shareUrl(state.seed));
+    function acceptInput() {
+      const seed = parseCode($('code-input').value);
+      if (seed === null) { toast('題號格式不正確，例如 B-123456'); return; }
+      acceptChallenge(seed);
+    }
+    $('btn-code-go').onclick = acceptInput;
+    $('code-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); acceptInput(); }
+      if (e.key === 'Escape') closeModal('m-code');
+    });
+
+    function acceptChallenge(seed) {
+      closeModal('m-code');
+      if (state && state.seed === seed && !state.over) { toast(`你正在挑戰 ${makeCode(seed)}`); return; }
+      requestStart(seed, `已載入挑戰 ${makeCode(seed)}`, `接受挑戰 ${makeCode(seed)}？`);
+    }
+
+    function readHash() {
+      const raw = decodeURIComponent(location.hash.replace(/^#/, ''));
+      if (raw) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+      return parseCode(raw);
+    }
+    window.addEventListener('hashchange', () => { const s = readHash(); if (s !== null) acceptChallenge(s); });
+
+    // 離線快取（僅 https）
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+    }
+
+    /* ---------- 啟動 ---------- */
+    (function boot() {
+      const linked = readHash();
+      if (load()) {
+        renderAll();
+        if (state.round > 0 || state.score > 0) $('hint').textContent = '';
+        if (linked !== null) acceptChallenge(linked);
+        else if (state.over) setTimeout(showOver, 300);
+      } else {
+        startGame(linked !== null ? linked : randomSeed(), linked !== null ? `已載入挑戰 ${makeCode(linked)}` : '');
+      }
+    })();
+  </script>
+</body>
+</html>
