@@ -28,7 +28,14 @@ export default async function gameChecks({ page, vp, fail }) {
     for (let c = 0; c < 7; c++) state.board[c] = 1;
     for (let r = 1; r < 8; r++) state.board[r * 8 + 7] = 2;
     state.tray = [{ s: 0, color: 3 }, { s: 0, color: 3 }, null];
+    $('missionToggle').click();
+    showPreview(SHAPES[0],3,0,7);
+    const preview = $('combo').textContent.includes('+331') && state.score===0;
+    clearPreview();
     const res = place(0, 0, 7);
+    if (!preview || !state.missions || missionIndex()!==0) return {};
+    state.lines=3; state.peak=2; state.score=500;
+    if (missionIndex()!==3) return {};
     return { lines: res.lines, gain: res.gain, empty: state.board.every(v => v === -1) };
   });
   if (r.lines !== 2 || r.gain !== 331 || !r.empty) fail(`消除計分錯誤：${JSON.stringify(r)}`);

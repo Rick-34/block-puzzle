@@ -53,6 +53,37 @@
     .num { font-family: 'Fredoka', 'Noto Sans TC', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
+  <style>
+    :root { --pine:#215849; --cream:#fff8e8; --honey:#f6c86a; --rust:#9c321f; }
+    body .top { background:linear-gradient(112deg,#382319,#704529 60%,#55311b); box-shadow:0 3px 12px #57331733; gap:6px }
+    body .brand { margin-right:auto }
+    body .brand small { color:#f0d4a6; letter-spacing:2px }
+    body .top button { min-height:40px; padding:0 12px; border-radius:12px; font-size:14px }
+    body .top .mode { background:#ffffff12; color:var(--cream); border:1px solid #e4cba476 }
+    body .mode[aria-pressed=true] { background:var(--honey); color:var(--walnut-d) }
+    body main { justify-content:safe center }
+    body .hint { color:var(--walnut); font-size:14px; margin:10px 0 0; max-width:var(--bw) }
+    body #board { background:linear-gradient(140deg,#a56b39,#60371d 38%,#462917); box-shadow:0 5px 0 #351d10,0 13px 26px #59342135,inset 0 2px #efbc82 }
+    body .btn-top:not(.mode) { color:var(--pine); background:#e3f1d8 }
+    @media(max-width:360px){ body .top button{padding:0 7px;font-size:12px} body .brand h1{font-size:15px} }
+    @media(max-height:640px){ body main {justify-content:flex-start} }
+  </style>
+  <style>
+    body { --bw:min(calc(100vw - 28px),450px,max(215px,calc((100dvh - 270px) / 1.36))) }
+    body .hud { background:var(--maple);padding:8px 10px;border:1px solid #d6bea0;border-radius:16px;box-shadow:0 3px #613f2512 }
+    body #score {font-size:36px}
+    body .best,body .code-btn {font-size:13px}
+    body .code-btn{padding:0 6px}
+    body .combo {width:var(--bw);height:30px;line-height:26px;text-align:center;opacity:1;font-size:14px;color:var(--pine)}
+    #mission {position:relative;width:var(--bw);background:var(--maple);color:var(--pine);padding:5px 10px;border-radius:10px;font-size:13px;text-align:center;font-weight:bold;overflow:hidden}
+    #mission::before {content:"";position:absolute;left:0;bottom:0;height:4px;background:var(--pine);width:var(--progress);transition:width .3s}
+    body .cell.hl::after {content:"";position:absolute;inset:0;border:3px solid var(--honey);border-radius:16%;box-shadow:inset 0 0 12px #ffe987;z-index:1}
+    body .cell.ghost .blk {opacity:.72}
+    body .cell.wave::after {content:"";position:absolute;inset:0;border-radius:20%;background:var(--honey);animation:flare .32s ease-out forwards}
+    @keyframes flare {0%{opacity:0}35%{opacity:.95;transform:scale(1.08)}100%{opacity:0;transform:scale(.4)}}
+    @media(max-height:650px){body .hud{padding:3px} body #score{font-size:27px}body .hint{margin-top:4px}}
+
+  </style>
 </head>
 <body>
 
@@ -87,6 +118,7 @@
       </svg>
       <div><h1>木塊消除</h1><small>木質系列</small></div>
     </div>
+    <button class="btn-top mode" id="missionToggle" aria-pressed="false">任務模式</button>
     <button class="btn-top" id="btn-new" type="button">
       <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.6m14.9 2A8 8 0 004.6 9m0 0H9m11 11v-5h-.6m0 0a8 8 0 01-15.4-2m15.4 2H15"/></svg>
       新局
@@ -130,6 +162,7 @@
         <span class="num" id="code-label">題號</span>
       </button>
     </section>
+    <div id="mission" aria-live="polite" hidden></div>
     <div class="combo" id="combo" aria-live="polite"></div>
 
     <style>
@@ -358,7 +391,7 @@
     function emptyBoard() { return Array(N * N).fill(-1); }
 
     function newState(seed) {
-      return { seed, board: emptyBoard(), round: 0, tray: dealRound(seed, 0), score: 0, streak: 0, lines: 0, over: false };
+      return { seed, board: emptyBoard(), round: 0, tray: dealRound(seed, 0), score: 0, streak: 0, lines: 0, missions:false, peak:0, over: false };
     }
 
     function save() {
@@ -430,6 +463,7 @@
       rows.forEach(r => { for (let c = 0; c < N; c++) cleared.add(r * N + c); });
       cols.forEach(c => { for (let r = 0; r < N; r++) cleared.add(r * N + c); });
 
+      const previous = missionIndex();
       let gain = shape.cells.length;
       if (n > 0) {
         state.streak += 1;
@@ -442,6 +476,8 @@
       const allClear = n > 0 && state.board.every(v => v === -1);
       if (allClear) gain += 300;
       state.score += gain;
+      state.peak = Math.max(state.peak,state.streak);
+      if (state.missions && missionIndex() > previous) toast('完成任務 · '+goals[previous].name);
 
       if (state.tray.every(x => x === null)) {
         state.round += 1;
@@ -536,12 +572,35 @@
       });
     }
 
+    const goals = [
+      {name:'初試身手',what:'消除條數',key:'lines',target:3},
+      {name:'乘勝追擊',what:'最高連擊',key:'peak',target:2},
+      {name:'木藝達人',what:'累積分數',key:'score',target:500}
+    ];
+    function missionIndex() {
+      const i = goals.findIndex(g=>state[g.key]<g.target);
+      return i < 0 ? goals.length : i;
+    }
+    $('missionToggle').onclick = () => {
+      state.missions = !state.missions;
+      renderHud();
+      save();
+    };
+    function comboLabel() {
+      return state.streak ? '連擊 ×'+state.streak+'　·　已消除 '+state.lines+' 條' : '已消除 '+state.lines+' 條';
+    }
     function renderHud() {
+      const bar = $('mission'), index = missionIndex(), goal = goals[index];
+      $('missionToggle').setAttribute('aria-pressed',String(state.missions));
+      $('missionToggle').textContent = state.missions ? '任務中 ✓' : '任務模式';
+      bar.hidden = !state.missions;
+      bar.textContent = goal ? (index+1)+'/3　'+goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target : '★ 三項任務全數完成';
+      bar.style.setProperty('--progress',(goal ? 100*state[goal.key]/goal.target : 100)+'%');
       $('score').textContent = state.score;
       $('best').textContent = best;
       $('code-label').textContent = makeCode(state.seed);
       const combo = $('combo');
-      combo.textContent = state.streak >= 2 ? `連擊 ×${state.streak}` : '';
+      combo.textContent = comboLabel();
       combo.classList.toggle('on', state.streak >= 2);
     }
 
@@ -579,7 +638,11 @@
         cell.classList.add('placed');
       });
       if (res.lines > 0) {
-        res.cleared.forEach(i => cells[i].classList.add('clearing'));
+        res.cleared.forEach(i => {
+          cells[i].classList.add('clearing');
+          if (res.streak>=2) cells[i].classList.add('wave');
+        });
+        if (res.streak>=2) setTimeout(()=>cells.forEach(c=>c.classList.remove('wave')),340);
         const sub = res.allClear ? '全盤清空 +300' : (res.streak >= 2 ? `連擊 ×${res.streak}` : (res.lines >= 2 ? `${res.lines} 條一起消` : ''));
         popText(`+${res.gain}`, sub);
         try { navigator.vibrate && navigator.vibrate(res.lines >= 2 ? [30, 40, 30] : 25); } catch (e) {}
@@ -596,6 +659,7 @@
     let drag = null;
 
     function clearPreview() {
+      $('combo').textContent = comboLabel();
       cells.forEach(c => c.classList.remove('hl', 'ghost'));
       cells.forEach((c, i) => { if (state.board[i] === -1 && c.firstChild) c.textContent = ''; });
     }
@@ -611,6 +675,10 @@
         cell.classList.add('ghost');
       });
       const { rows, cols } = fullLines(tmp);
+      const n = rows.length + cols.length;
+      const clear = n && tmp.every((v,i)=>v===-1 || rows.includes(Math.floor(i/N)) || cols.includes(i%N));
+      const gain = shape.cells.length + lineScore(n,state.streak+1) + (clear ? 300 : 0);
+      $('combo').textContent = (clear ? '全清 · ' : '')+'預計消除 '+n+' 條　+'+gain+' 分';
       rows.forEach(r => { for (let c = 0; c < N; c++) cells[r * N + c].classList.add('hl'); });
       cols.forEach(c => { for (let r = 0; r < N; r++) cells[r * N + c].classList.add('hl'); });
     }
@@ -702,7 +770,9 @@
     $('btn-confirm-yes').onclick = () => { const a = confirmAction; confirmAction = null; closeModal('m-confirm'); if (a) a(); };
 
     function startGame(seed, msg) {
+      const missions = state?.missions ?? false;
       state = newState(seed);
+      state.missions = missions;
       save();
       ['m-over', 'm-code'].forEach(closeModal);
       $('hint').textContent = '把木塊拖進木盤，湊滿一整列或一整行就會消除';
