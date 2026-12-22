@@ -259,10 +259,15 @@
     }
     #over-goal { color: var(--pine); font-weight: 700; margin: 6px 0; }
     #btn-continue { margin-bottom: 8px; background: var(--pine); }
-    #choices { display: grid; gap: 9px; margin: 16px 0 10px; }
+    #choices { display: grid; max-height: min(54dvh, 440px); overflow-y: auto; overscroll-behavior: contain; padding: 5px; gap: 8px; margin: 16px 0 10px; }
     #choices button { display: flex; align-items: center; gap: 10px; padding: 11px; text-align: left; }
     #choices .num { background: var(--green-l); color: var(--pine); padding: 6px 9px; border-radius: 10px; }
-    #choices small { margin-left: auto; color: var(--walnut-l); }
+    #choices small { display: block; color: var(--walnut-l); font-size: 12px; }
+    #choices button::after { content: '›'; margin-left: auto; color: var(--pine); }
+    #choices .details { flex: 1; }
+    #choices button:nth-child(n+7) .num { background: var(--pine); color: var(--maple); }
+    #choices button:nth-child(n+10) .num { background: var(--walnut-d); color: var(--honey); }
+    #mission small { display: block; font-size: 12px; }
     #choices button[aria-current=true] { border: 2px solid var(--pine); }
     #toast.on { opacity: 1; }
   </style>
@@ -271,7 +276,7 @@
     <div class="card">
       <button class="x" type="button" id="close-choices" aria-label="返回">✕</button>
       <h2 id="choose-title">選擇任務</h2>
-      <p>每個任務獨立開局，達標即過關。</p>
+      <p>自由選關，同一局達成所有目標即可過關。</p>
       <div id="choices"></div>
       <button class="btn soft" type="button" id="classic">一般模式 · 挑戰高分</button>
     </div>
@@ -440,8 +445,8 @@
           state = Object.assign(newState(s.seed), s);
           // 舊版以同一盤累計三個目標。沿用當時顯示的第一個未達目標。
           if (s.missions) {
-            const pending = goals.findIndex(g => state[g.key] < g.target);
-            state.mission = pending < 0 ? goals.length - 1 : pending;
+            const pending = goals.slice(0, 3).findIndex(g => !meetsGoal(g));
+            state.mission = pending < 0 ? 2 : pending;
           }
           delete state.missions;
           if (!Number.isInteger(state.mission) || !goals[state.mission]) state.mission = null;
@@ -610,13 +615,32 @@
     }
 
     const goals = [
-      {name:'初試身手',what:'消除條數',key:'lines',target:3},
-      {name:'乘勝追擊',what:'最高連擊',key:'peak',target:2},
-      {name:'木藝達人',what:'累積分數',key:'score',target:500}
+      {name:'初試身手', targets:{lines:3}},
+      {name:'乘勝追擊', targets:{peak:2}},
+      {name:'木藝達人', targets:{score:500}},
+      {name:'紋理初現', targets:{score:600, lines:10}},
+      {name:'層層疊木', targets:{score:700, lines:15}},
+      {name:'雙斧齊下', targets:{score:800, lines:18, peak:2}},
+      {name:'林間小徑', targets:{score:900, lines:22, peak:2}},
+      {name:'三連巧手', targets:{score:1050, lines:25, peak:3}},
+      {name:'榫卯名匠', targets:{score:1200, lines:28, peak:3}},
+      {name:'古木長廊', targets:{score:1350, lines:32, peak:3}},
+      {name:'四季連環', targets:{score:1550, lines:36, peak:4}},
+      {name:'森林之巔', targets:{score:1800, lines:40, peak:4}}
     ];
+    function meetsGoal(goal) {
+      return Object.entries(goal.targets).every(([key,target]) => state[key] >= target);
+    }
     function missionWon() {
       const goal = goals[state.mission];
-      return !!goal && state[goal.key] >= goal.target;
+      return !!goal && meetsGoal(goal);
+    }
+    function goalText(goal, progress = false) {
+      const units = {score:'分', lines:'條', peak:'連擊'};
+      return Object.entries(goal.targets).map(([key,target]) => {
+        const value = progress ? (state[key] >= target ? '✓' : state[key]+'/') : '';
+        return value + target + ' ' + units[key];
+      }).join(' · ');
     }
 
     function chooseMission() {
@@ -627,13 +651,15 @@
         const button = document.createElement('button');
         button.className = 'btn';
         button.setAttribute('aria-current', String(index === state.mission));
-        button.innerHTML = '<span class="num">0' + (index+1) + '</span>' + goal.name +
-          '<small>' + goal.what + ' ' + goal.target + ' ›</small>';
+        button.innerHTML = '<span class="num">' + String(index+1).padStart(2,'0') + '</span>' +
+          '<span class="details">' + goal.name + '<small>' + goalText(goal) + '</small></span>';
         button.onclick = () => switchMission(index);
         $('choices').appendChild(button);
       });
       openModal('m-missions');
-      $('choices').firstElementChild.focus();
+      const current = $('choices').children[state.mission ?? 0];
+      current.focus({preventScroll:true});
+      current.scrollIntoView({block:'center'});
     }
     function switchMission(index) {
       closeModal('m-missions');
@@ -659,8 +685,12 @@
       $('missionToggle').textContent = goal ? '切換任務' : '任務模式';
       bar.hidden = !goal;
       if (goal) {
-        bar.textContent = (state.mission+1)+'/'+goals.length+'　'+goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target;
-        bar.style.setProperty('--progress', Math.min(100, 100*state[goal.key]/goal.target)+'%');
+        const targets = Object.entries(goal.targets);
+        const total = targets.reduce((sum,[key,target]) => sum + Math.min(1,state[key]/target), 0);
+        const info = document.createElement('small');
+        info.textContent = goalText(goal, true);
+        bar.replaceChildren((state.mission+1)+'/'+goals.length+'　'+goal.name, info);
+        bar.style.setProperty('--progress', 100*total/targets.length+'%');
       }
       for (const id of ['missionToggle','btn-new','btn-code']) $(id).disabled = state.over;
       $('score').textContent = state.score;
@@ -861,9 +891,9 @@
       const goal = goals[state.mission], won = missionWon();
       const next = won && goals[state.mission + 1];
       $('m-over').classList.toggle('won', won);
-      $('over-title').textContent = won ? '任務過關！' : '沒有位置了';
+      $('over-title').textContent = won ? (next ? '任務過關！' : '最終關過關！') : '沒有位置了';
       $('over-goal').hidden = !goal;
-      $('over-goal').textContent = goal ? goal.name+' · '+goal.what+' '+state[goal.key]+'/'+goal.target : '';
+      $('over-goal').textContent = goal ? goal.name+' · '+goalText(goal, true) : '';
       $('btn-continue').hidden = !next;
       $('btn-continue').textContent = next ? '下一個任務 · '+next.name+' →' : '';
       $('btn-over-new').textContent = goal ? '選擇任務' : '開始新局';
