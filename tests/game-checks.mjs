@@ -75,8 +75,26 @@ export default async function gameChecks({ page, vp, fail }) {
       showOver();
     }
     lastMove(499);
-    if(!state.over || !missionWon() || !$('btn-continue').hidden || !$('m-over').classList.contains('won')) return '末關達標判定錯誤';
+    if(!state.over || !missionWon() || $('btn-continue').hidden || !$('m-over').classList.contains('won')) return '第三關應可接續第四關';
+    if(goals.length!==12) return '關卡數量錯誤';
+    for(let i=3;i<goals.length;i++){
+      $('btn-continue').click();
+      if(state.mission!==i || state.score || state.lines || state.peak || state.over) return '新關卡未重設';
+      if($('tray').getBoundingClientRect().bottom>innerHeight+1) return '任務進度擠出待放區';
+      const targets=goals[i].targets, prev=goals[i-1].targets;
+      if(targets.score<=prev.score || Object.keys(prev).some(k=>!(targets[k]>=prev[k]))) return '目標未逐關提升';
+      Object.assign(state,targets);
+      for(const key of Object.keys(targets)){
+        state[key]--;
+        if(missionWon()) return '未達全部條件就過關';
+        state[key]++;
+      }
+      lastMove(targets.score-1);
+      if(!missionWon() || !state.over || $('btn-continue').hidden!==(i===11)) return '過關流程錯誤';
+    }
+    if(!load() || state.mission!==11 || !missionWon()) return '末關存檔錯誤';
     $('btn-over-new').click();
+    if($('choices').children.length!==12 || document.activeElement!==$('choices').lastElementChild) return '選關未定位末關';
     $('close-choices').click();
     if(!$('m-over').classList.contains('show'))return '取消選關未返回結算';
     $('btn-over-new').click();
